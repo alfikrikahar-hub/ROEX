@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ToastProvider, useToast } from './contexts/ToastContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LoginScreen } from './components/LoginScreen';
 import { AppShell } from './components/AppShell';
 import { DashboardView } from './components/DashboardView';
 import { OutletsView } from './components/OutletsView';
@@ -132,6 +133,10 @@ function AppContent() {
         </div>
       </div>
     );
+  }
+
+  if (!profile) {
+    return <LoginScreen />;
   }
 
   const selectedVisit = visits.find((v) => v.id === selectedVisitId) || null;

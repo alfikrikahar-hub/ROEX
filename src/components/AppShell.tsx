@@ -9,6 +9,7 @@ import {
   FileBarChart2,
   Camera,
   Settings,
+  LogOut,
   Menu,
   X,
   Plus,
@@ -45,7 +46,7 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export function AppShell({ activeView, breadcrumb, onNavigate, onNewVisit, children }: AppShellProps) {
-  const { profile, canManageOps } = useAuth();
+  const { profile, signOut, canManageOps } = useAuth();
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
   const visibleItems = NAV_ITEMS.filter((item) => {
@@ -110,7 +111,7 @@ export function AppShell({ activeView, breadcrumb, onNavigate, onNewVisit, child
 
       {/* Account Block */}
       <div className="p-4 border-t border-white/10 shrink-0">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 mb-3">
           {profile?.photoURL ? (
             <img
               src={profile.photoURL}
@@ -130,6 +131,13 @@ export function AppShell({ activeView, breadcrumb, onNavigate, onNewVisit, child
             </p>
           </div>
         </div>
+        <button
+          onClick={signOut}
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-200 border border-white/15 rounded-md hover:bg-white/10 transition-colors cursor-pointer"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          Sign out
+        </button>
       </div>
     </div>
   );

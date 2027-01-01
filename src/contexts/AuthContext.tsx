@@ -1,36 +1,21 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
-import { UserProfile } from '../types';
-
-const LOCAL_PROFILE_KEY = 'roe_local_v1_active_profile';
-
-export const DEFAULT_LOCAL_PROFILE: UserProfile = {
-  uid: 'local_admin',
-  email: 'admin@retailops.local',
-  displayName: 'Retail Operations Admin',
-  photoURL: '',
-  role: 'super_admin',
-  assignedRegion: 'Central',
-  assignedOutletIds: [],
-  phone: '',
-  jobTitle: 'Head of Retail Operations',
-  isActive: true,
-};
-
-function loadStoredProfile(): UserProfile {
-  try {
-    const raw = localStorage.getItem(LOCAL_PROFILE_KEY);
-    if (raw) {
-      return { ...DEFAULT_LOCAL_PROFILE, ...(JSON.parse(raw) as Partial<UserProfile>) };
-    }
-  } catch {
-    // Ignore storage read errors and fall back to default profile
-  }
-  return DEFAULT_LOCAL_PROFILE;
-}
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut, User } from 'firebase/auth';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  auth,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  db,
+  getFriendlyErrorMessage,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  testConnection,
+} from '../lib/firebase';
+import { UserProfile, UserRole } from '../types';
 
 interface AuthContextValue {
-  firebaseUser: null;
-  profile: UserProfile;
+  firebaseUser: User | null;
+  profile: UserProfile | null;
   authReady: boolean;
   loading: boolean;
   error: string | null;
@@ -45,21 +30,114 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [profile, setProfile] = useState<UserProfile>(() => loadStoredProfile());
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const ensureUserProfile = useCallback(async (user: User): Promise<UserProfile> => {
+    const userRef = doc(db, 'users', user.uid);
+    const staffRef = doc(db, 'staffDirectory', user.uid);
+    try {
+      const snap = await getDoc(userRef);
+      if (snap.exists()) {
+        return snap.data() as UserProfile;
+      }
+
+      const isBootstrap =
+        user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() && user.emailVerified;
+      const initialRole: UserRole = isBootstrap ? 'super_admin' : 'outlet_manager';
+      const displayName = (user.displayName || user.email?.split('@')[0] || 'Team Member').slice(0, 120);
+
+      const newProfile: UserProfile = {
+        uid: user.uid,
+        email: (user.email || '').slice(0, 200),
+        displayName,
+        photoURL: (user.photoURL || '').slice(0, 500),
+        role: initialRole,
+        assignedRegion: 'Central',
+        assignedOutletIds: [],
+        phone: '',
+        jobTitle: isBootstrap ? 'Head of Retail Operations' : 'Outlet Manager',
+        isActive: true,
+      };
+
+      await setDoc(userRef, {
+        ...newProfile,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      await setDoc(staffRef, {
+        uid: user.uid,
+        displayName,
+        role: initialRole,
+        assignedRegion: 'Central',
+        jobTitle: newProfile.jobTitle,
+        isActive: true,
+        updatedAt: serverTimestamp(),
+      });
+
+      return newProfile;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    testConnection();
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      setError(null);
+      if (user) {
+        try {
+          const prof = await ensureUserProfile(user);
+          setProfile(prof);
+        } catch (err) {
+          console.error('Failed to load profile:', err);
+          setError(getFriendlyErrorMessage(err));
+          setProfile(null);
+        }
+      } else {
+        setProfile(null);
+      }
+      setAuthReady(true);
+    });
+    return () => unsub();
+  }, [ensureUserProfile]);
 
   const signInWithGoogle = async () => {
-    // No authentication required in open workspace mode
+    setLoading(true);
+    setError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setError(getFriendlyErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const signOut = async () => {
-    // No authentication session to clear in open workspace mode
+    await firebaseSignOut(auth);
+    setProfile(null);
+    setFirebaseUser(null);
   };
 
-  const refreshProfile = useCallback(async () => {
-    setProfile(loadStoredProfile());
-  }, []);
+  const refreshProfile = async () => {
+    if (!firebaseUser) return;
+    try {
+      const snap = await getDoc(doc(db, 'users', firebaseUser.uid));
+      if (snap.exists()) {
+        setProfile(snap.data() as UserProfile);
+      }
+    } catch (err) {
+      console.error('Profile refresh failed:', err);
+    }
+  };
 
-  const role = profile.role;
+  const role = profile?.role;
   const isSuperAdmin = role === 'super_admin';
   const canManageOps =
     role === 'super_admin' || role === 'retail_ops_manager' || role === 'area_manager';
@@ -68,11 +146,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   return (
     <AuthContext.Provider
       value={{
-        firebaseUser: null,
+        firebaseUser,
         profile,
-        authReady: true,
-        loading: false,
-        error: null,
+        authReady,
+        loading,
+        error,
         signInWithGoogle,
         signOut,
         refreshProfile,

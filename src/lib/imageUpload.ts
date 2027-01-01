@@ -1,24 +1,16 @@
-/**
- * Compresses an image file client-side and stores it as a compact JPEG data URL
- * so photos persist locally in the browser without requiring Firebase Auth or Storage.
- */
-async function compressImageToDataUrl(
-  file: File,
-  maxDimension = 960,
-  quality = 0.68
-): Promise<{ dataUrl: string; sizeBytes: number }> {
-  return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = typeof reader.result === 'string' ? reader.result : '';
-        resolve({ dataUrl: result, sizeBytes: file.size });
-      };
-      reader.onerror = () => reject(new Error('Failed to read selected file.'));
-      reader.readAsDataURL(file);
-      return;
-    }
+import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
+import { storage } from './firebase';
 
+/**
+ * Compresses an image file client-side before uploading to Firebase Storage
+ * so mobile camera captures upload reliably and rapidly on cellular networks.
+ */
+async function compressImage(file: File, maxDimension = 1440, quality = 0.78): Promise<Blob> {
+  if (!file.type.startsWith('image/')) {
+    return file;
+  }
+
+  return new Promise((resolve) => {
     const img = new Image();
     const objectUrl = URL.createObjectURL(file);
     img.onload = () => {
@@ -38,17 +30,21 @@ async function compressImageToDataUrl(
       canvas.height = height;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        reject(new Error('Unable to process image in this browser.'));
+        resolve(file);
         return;
       }
       ctx.drawImage(img, 0, 0, width, height);
-      const dataUrl = canvas.toDataURL('image/jpeg', quality);
-      const approxBytes = Math.round((dataUrl.length * 3) / 4);
-      resolve({ dataUrl, sizeBytes: approxBytes });
+      canvas.toBlob(
+        (blob) => {
+          resolve(blob || file);
+        },
+        'image/jpeg',
+        quality
+      );
     };
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      reject(new Error('Unable to decode image file.'));
+      resolve(file);
     };
     img.src = objectUrl;
   });
@@ -68,19 +64,27 @@ export async function uploadEvidencePhoto(
 ): Promise<UploadedFileResult> {
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
   const stamp = Date.now();
-  const storagePath = `local/${folderPath}/${stamp}_${safeName.replace(/\.[^.]+$/, '')}.jpg`;
+  const storagePath = `evidence/${folderPath}/${stamp}_${safeName.replace(/\.[^.]+$/, '')}.jpg`;
 
-  const { dataUrl, sizeBytes } = await compressImageToDataUrl(file);
+  const compressed = await compressImage(file);
+  const storageRef = ref(storage, storagePath);
+  await uploadBytes(storageRef, compressed, { contentType: 'image/jpeg' });
+  const downloadUrl = await getDownloadURL(storageRef);
 
   return {
     storagePath,
-    downloadUrl: dataUrl,
+    downloadUrl,
     fileName: safeName,
     contentType: 'image/jpeg',
-    sizeBytes,
+    sizeBytes: compressed.size,
   };
 }
 
-export async function deleteEvidenceFile(_storagePath: string): Promise<void> {
-  // Local data URLs are removed when the photoEvidence record is deleted.
+export async function deleteEvidenceFile(storagePath: string): Promise<void> {
+  try {
+    const storageRef = ref(storage, storagePath);
+    await deleteObject(storageRef);
+  } catch (err) {
+    console.warn('Storage file delete skipped:', err);
+  }
 }

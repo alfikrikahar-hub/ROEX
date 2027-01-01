@@ -479,7 +479,7 @@ export function SettingsView({
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
               Permanently delete all outlets, site visits, outlet inspections, checklist responses,
-              findings, corrective actions, photo records, and report entries saved in this browser.
+              findings, corrective actions, photo records, and report entries from Cloud Firestore.
               User accounts, inspection templates, and the audit trail are preserved.
             </p>
             <button
@@ -521,7 +521,7 @@ export function SettingsView({
       <ConfirmDialog
         open={confirmClearOpen}
         title="Clear All Operational Data"
-        description="This permanently removes all outlets, site visits, inspections, findings, corrective actions, and reports saved in this browser. User accounts, inspection templates, and the audit trail will remain intact."
+        description="This permanently removes all outlets, site visits, inspections, findings, corrective actions, and reports from your database. User accounts, inspection templates, and the audit trail will remain intact."
         confirmLabel="Clear All Data"
         destructive
         busy={clearingData}
