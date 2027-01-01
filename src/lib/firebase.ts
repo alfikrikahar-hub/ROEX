@@ -79,6 +79,12 @@ export function getFriendlyErrorMessage(error: unknown): string {
     }
     return parsed.error || raw;
   } catch {
+    if (raw.includes('auth/unauthorized-domain')) {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      return host
+        ? `This domain (${host}) is not authorized for Google Sign-In. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`
+        : 'This domain is not authorized for Google Sign-In. Add your site hostname in Firebase Console → Authentication → Settings → Authorized domains.';
+    }
     if (raw.includes('popup-closed-by-user')) {
       return 'Sign-in window was closed before completing authentication.';
     }
