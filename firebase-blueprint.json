@@ -1,0 +1,405 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["super_admin", "retail_ops_manager", "area_manager", "outlet_manager", "management"] },
+        "assignedRegion": { "type": "string", "maxLength": 80 },
+        "assignedOutletIds": { "type": "array", "description": "Up to 25 assigned outlet document IDs." },
+        "phone": { "type": "string", "maxLength": 40 },
+        "jobTitle": { "type": "string", "maxLength": 100 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "assignedOutletIds", "isActive", "createdAt", "updatedAt"]
+    },
+    "StaffDirectoryEntry": {
+      "title": "StaffDirectoryEntry",
+      "description": "Non-PII directory record used in assignment pickers without exposing emails or phones.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "retail_ops_manager", "area_manager", "outlet_manager", "management"] },
+        "assignedRegion": { "type": "string", "maxLength": 80 },
+        "jobTitle": { "type": "string", "maxLength": 100 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "isActive", "updatedAt"]
+    },
+    "Outlet": {
+      "title": "Outlet",
+      "description": "Retail store outlet record.",
+      "type": "object",
+      "properties": {
+        "outletCode": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "outletName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "region": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "state": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "address": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "managerName": { "type": "string", "maxLength": 120 },
+        "contactNumber": { "type": "string", "maxLength": 40 },
+        "storeFormat": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "openingDate": { "type": "string", "maxLength": 30 },
+        "storeSizeSqft": { "type": "number" },
+        "areaManagerId": { "type": "string", "maxLength": 128 },
+        "areaManagerName": { "type": "string", "maxLength": 120 },
+        "outletManagerId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["outletCode", "outletName", "region", "state", "address", "storeFormat", "status", "storeSizeSqft", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SiteVisit": {
+      "title": "SiteVisit",
+      "description": "Multi-outlet site visit session created by a Retail Operations or Area Manager.",
+      "type": "object",
+      "properties": {
+        "visitRef": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "visitDate": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "startTime": { "type": "string", "maxLength": 20 },
+        "endTime": { "type": "string", "maxLength": 20 },
+        "inspectorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "inspectorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "region": { "type": "string", "maxLength": 80 },
+        "outletIds": { "type": "array", "description": "Up to 25 outlets included in this visit session." },
+        "outletCount": { "type": "number" },
+        "completedCount": { "type": "number" },
+        "averageScore": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "in_progress", "submitted"] },
+        "overallRemarks": { "type": "string", "maxLength": 2000 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visitRef", "title", "visitDate", "inspectorId", "inspectorName", "outletIds", "outletCount", "completedCount", "averageScore", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "OutletInspection": {
+      "title": "OutletInspection",
+      "description": "Independent audit inspection for a single outlet within a multi-outlet site visit.",
+      "type": "object",
+      "properties": {
+        "inspectionRef": { "type": "string", "minLength": 3, "maxLength": 50 },
+        "visitId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "visitRef": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "outletId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "outletCode": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "outletName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "region": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "visitDate": { "type": "string", "maxLength": 30 },
+        "startTime": { "type": "string", "maxLength": 20 },
+        "endTime": { "type": "string", "maxLength": 20 },
+        "inspectorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "inspectorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["draft", "in_progress", "submitted"] },
+        "overallScore": { "type": "number" },
+        "grade": { "type": "string", "enum": ["Excellent", "Good", "Needs Improvement", "Unsatisfactory", "Pending"] },
+        "categoryScores": { "type": "object" },
+        "totalItems": { "type": "number" },
+        "answeredItems": { "type": "number" },
+        "applicableItems": { "type": "number" },
+        "compliantCount": { "type": "number" },
+        "minorCount": { "type": "number" },
+        "majorCount": { "type": "number" },
+        "nonCompliantCount": { "type": "number" },
+        "naCount": { "type": "number" },
+        "criticalFindingsCount": { "type": "number" },
+        "salesMetrics": { "type": "object" },
+        "managementNotes": { "type": "object" },
+        "positiveObservations": { "type": "string", "maxLength": 2000 },
+        "improvementAreas": { "type": "string", "maxLength": 2000 },
+        "recommendations": { "type": "string", "maxLength": 2000 },
+        "inspectorRemarks": { "type": "string", "maxLength": 2000 },
+        "managerAcknowledgement": { "type": "string", "maxLength": 1000 },
+        "acknowledgedBy": { "type": "string", "maxLength": 120 },
+        "acknowledgedAt": { "type": "string", "maxLength": 40 },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "templateVersion": { "type": "number" },
+        "locked": { "type": "boolean" },
+        "submittedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inspectionRef", "visitId", "visitRef", "outletId", "outletCode", "outletName", "visitDate", "inspectorId", "inspectorName", "status", "overallScore", "grade", "locked", "createdAt", "updatedAt"]
+    },
+    "InspectionTemplate": {
+      "title": "InspectionTemplate",
+      "description": "Configurable inspection checklist categories, items, and scoring rules.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 500 },
+        "version": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "categories": { "type": "array" },
+        "scoringValues": { "type": "object" },
+        "categoryWeights": { "type": "object" },
+        "thresholds": { "type": "object" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "version", "isActive", "categories", "scoringValues", "thresholds", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "InspectionResponse": {
+      "title": "InspectionResponse",
+      "description": "Individual checklist item response linked to an outlet inspection.",
+      "type": "object",
+      "properties": {
+        "inspectionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "visitId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "outletId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "categoryName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "itemText": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "response": { "type": "string", "enum": ["compliant", "minor", "major", "non_compliant", "na"] },
+        "score": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "riskLevel": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "recommendation": { "type": "string", "maxLength": 1000 },
+        "responsiblePerson": { "type": "string", "maxLength": 120 },
+        "responsibleUserId": { "type": "string", "maxLength": 128 },
+        "targetDate": { "type": "string", "maxLength": 30 },
+        "photoIds": { "type": "array" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inspectionId", "visitId", "outletId", "categoryId", "categoryName", "itemId", "itemText", "response", "score", "riskLevel", "updatedBy", "updatedAt"]
+    },
+    "Finding": {
+      "title": "Finding",
+      "description": "Recorded observation or non-compliance finding from an inspection.",
+      "type": "object",
+      "properties": {
+        "findingRef": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "visitId": { "type": "string", "maxLength": 128 },
+        "visitRef": { "type": "string", "maxLength": 40 },
+        "inspectionId": { "type": "string", "maxLength": 128 },
+        "inspectionRef": { "type": "string", "maxLength": 50 },
+        "outletId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "outletCode": { "type": "string", "maxLength": 32 },
+        "outletName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "region": { "type": "string", "maxLength": 80 },
+        "categoryId": { "type": "string", "maxLength": 40 },
+        "categoryName": { "type": "string", "maxLength": 140 },
+        "itemId": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+        "rootCause": { "type": "string", "maxLength": 1000 },
+        "recommendation": { "type": "string", "maxLength": 1000 },
+        "responsiblePerson": { "type": "string", "maxLength": 120 },
+        "responsibleUserId": { "type": "string", "maxLength": 128 },
+        "targetDate": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["open", "in_progress", "pending_verification", "completed", "closed"] },
+        "photoIds": { "type": "array" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["findingRef", "outletId", "outletName", "description", "severity", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CorrectiveAction": {
+      "title": "CorrectiveAction",
+      "description": "Tracked corrective action assigned to remediate a finding.",
+      "type": "object",
+      "properties": {
+        "actionRef": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "findingId": { "type": "string", "maxLength": 128 },
+        "findingRef": { "type": "string", "maxLength": 40 },
+        "visitId": { "type": "string", "maxLength": 128 },
+        "inspectionId": { "type": "string", "maxLength": 128 },
+        "outletId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "outletCode": { "type": "string", "maxLength": 32 },
+        "outletName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "region": { "type": "string", "maxLength": 80 },
+        "categoryName": { "type": "string", "maxLength": 140 },
+        "problemDescription": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "requiredAction": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "responsiblePerson": { "type": "string", "maxLength": 120 },
+        "responsibleUserId": { "type": "string", "maxLength": 128 },
+        "assignedBy": { "type": "string", "maxLength": 120 },
+        "assignedById": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dateAssigned": { "type": "string", "maxLength": 30 },
+        "dueDate": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "priority": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+        "status": { "type": "string", "enum": ["open", "in_progress", "pending_verification", "completed", "closed"] },
+        "completionRemarks": { "type": "string", "maxLength": 2000 },
+        "beforePhotoIds": { "type": "array" },
+        "completionPhotoIds": { "type": "array" },
+        "verifiedBy": { "type": "string", "maxLength": 120 },
+        "verifiedById": { "type": "string", "maxLength": 128 },
+        "closureDate": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actionRef", "outletId", "outletName", "problemDescription", "requiredAction", "assignedById", "dueDate", "priority", "status", "createdAt", "updatedAt"]
+    },
+    "PhotoEvidence": {
+      "title": "PhotoEvidence",
+      "description": "Metadata linking Firebase Storage photos to outlets, inspections, findings, and actions.",
+      "type": "object",
+      "properties": {
+        "outletId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "visitId": { "type": "string", "maxLength": 128 },
+        "inspectionId": { "type": "string", "maxLength": 128 },
+        "itemId": { "type": "string", "maxLength": 64 },
+        "findingId": { "type": "string", "maxLength": 128 },
+        "actionId": { "type": "string", "maxLength": 128 },
+        "photoType": { "type": "string", "enum": ["inspection", "before", "after", "completion"] },
+        "description": { "type": "string", "maxLength": 500 },
+        "storagePath": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "downloadUrl": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "contentType": { "type": "string", "maxLength": 80 },
+        "sizeBytes": { "type": "number" },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["outletId", "photoType", "storagePath", "downloadUrl", "uploadedBy", "createdAt"]
+    },
+    "AuditReport": {
+      "title": "AuditReport",
+      "description": "Generated site visit or management report metadata.",
+      "type": "object",
+      "properties": {
+        "reportRef": { "type": "string", "minLength": 3, "maxLength": 50 },
+        "reportType": { "type": "string", "enum": ["site_visit", "outlet_inspection", "monthly", "regional", "comparison", "overdue_actions", "critical_issues"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "visitId": { "type": "string", "maxLength": 128 },
+        "inspectionId": { "type": "string", "maxLength": 128 },
+        "outletId": { "type": "string", "maxLength": 128 },
+        "outletName": { "type": "string", "maxLength": 140 },
+        "region": { "type": "string", "maxLength": 80 },
+        "overallScore": { "type": "number" },
+        "grade": { "type": "string", "maxLength": 40 },
+        "criticalCount": { "type": "number" },
+        "generatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "generatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportRef", "reportType", "title", "generatedBy", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit trail record capturing changes to submitted records and settings.",
+      "type": "object",
+      "properties": {
+        "entityType": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "entityRef": { "type": "string", "maxLength": 60 },
+        "action": { "type": "string", "maxLength": 60 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entityType", "entityId", "action", "summary", "actorId", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification for critical findings, overdue actions, or submitted visits.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "type": { "type": "string", "enum": ["critical_finding", "overdue_action", "action_submitted", "visit_submitted", "info"] },
+        "entityType": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "type", "read", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Organization-wide scoring and currency settings.",
+      "type": "object",
+      "properties": {
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "currencyCode": { "type": "string", "maxLength": 10 },
+        "currencySymbol": { "type": "string", "maxLength": 10 },
+        "defaultScoringValues": { "type": "object" },
+        "defaultThresholds": { "type": "object" },
+        "auditFrequencyDays": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyName", "currencyCode", "currencySymbol", "defaultScoringValues", "defaultThresholds", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles with RBAC role and PII (restricted to owner and Super Admin)."
+    },
+    "/staffDirectory/{userId}": {
+      "schema": { "$ref": "#/entities/StaffDirectoryEntry" },
+      "description": "Non-PII staff list for inspector and assignee dropdowns."
+    },
+    "/outlets/{outletId}": {
+      "schema": { "$ref": "#/entities/Outlet" },
+      "description": "Retail outlets database."
+    },
+    "/siteVisits/{visitId}": {
+      "schema": { "$ref": "#/entities/SiteVisit" },
+      "description": "Multi-outlet site visit sessions."
+    },
+    "/outletInspections/{inspectionId}": {
+      "schema": { "$ref": "#/entities/OutletInspection" },
+      "description": "Independent outlet inspections linked to site visits."
+    },
+    "/inspectionTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/InspectionTemplate" },
+      "description": "Configurable inspection checklist templates and scoring rules."
+    },
+    "/inspectionResponses/{responseId}": {
+      "schema": { "$ref": "#/entities/InspectionResponse" },
+      "description": "Checklist item responses per outlet inspection."
+    },
+    "/findings/{findingId}": {
+      "schema": { "$ref": "#/entities/Finding" },
+      "description": "Observations and compliance findings register."
+    },
+    "/correctiveActions/{actionId}": {
+      "schema": { "$ref": "#/entities/CorrectiveAction" },
+      "description": "Corrective action tracker linked to findings."
+    },
+    "/photoEvidence/{photoId}": {
+      "schema": { "$ref": "#/entities/PhotoEvidence" },
+      "description": "Photo evidence metadata linked to Firebase Storage."
+    },
+    "/auditReports/{reportId}": {
+      "schema": { "$ref": "#/entities/AuditReport" },
+      "description": "Generated site visit and management report records."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit trail entries."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Per-user operational notifications."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global application settings."
+    }
+  }
+}

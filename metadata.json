@@ -1,0 +1,6 @@
+{
+  "name": "Retail Operations Excellence",
+  "description": "Multi-outlet site visit, store audit, scoring, findings register, and corrective action management platform for retail operations teams.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

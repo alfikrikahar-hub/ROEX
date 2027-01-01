@@ -1,0 +1,611 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Core Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'alfikri.kahar@gmail.com';
+    }
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+    function hasUserProfile() {
+      return isSignedIn() && exists(userDocPath());
+    }
+    function userProfile() {
+      return get(userDocPath()).data;
+    }
+    function userRole() {
+      return hasUserProfile() ? userProfile().role : '';
+    }
+    function isSuperAdmin() {
+      return isBootstrappedAdmin() || (isVerified() && userRole() == 'super_admin');
+    }
+    function isOpsOrAdmin() {
+      return isSuperAdmin() || (isVerified() && userRole() in ['retail_ops_manager', 'area_manager']);
+    }
+    function isManagementOrAbove() {
+      return isOpsOrAdmin() || (isVerified() && userRole() == 'management');
+    }
+    function isOutletManager() {
+      return isVerified() && userRole() == 'outlet_manager';
+    }
+    function canReadOutlet(outletId) {
+      return isManagementOrAbove() || (isOutletManager() && outletId in userProfile().assignedOutletIds);
+    }
+    function optStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+    function optNum(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+    function optStrList(data, key, maxSize) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxSize && (data[key].size() == 0 || data[key][0] is string));
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUserProfile(d) {
+      return d.keys().hasAll(['uid', 'email', 'displayName', 'role', 'assignedOutletIds', 'isActive', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'assignedRegion', 'assignedOutletIds', 'phone', 'jobTitle', 'isActive', 'createdAt', 'updatedAt'])
+        && isValidId(d.uid)
+        && d.email is string && d.email.size() <= 200
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120
+        && optStr(d, 'photoURL', 500)
+        && d.role in ['super_admin', 'retail_ops_manager', 'area_manager', 'outlet_manager', 'management']
+        && optStr(d, 'assignedRegion', 80)
+        && d.assignedOutletIds is list && d.assignedOutletIds.size() <= 25 && (d.assignedOutletIds.size() == 0 || d.assignedOutletIds[0] is string)
+        && optStr(d, 'phone', 40)
+        && optStr(d, 'jobTitle', 100)
+        && d.isActive is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidStaffEntry(d) {
+      return d.keys().hasAll(['uid', 'displayName', 'role', 'isActive', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'displayName', 'role', 'assignedRegion', 'jobTitle', 'isActive', 'updatedAt'])
+        && isValidId(d.uid)
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120
+        && d.role in ['super_admin', 'retail_ops_manager', 'area_manager', 'outlet_manager', 'management']
+        && optStr(d, 'assignedRegion', 80)
+        && optStr(d, 'jobTitle', 100)
+        && d.isActive is bool
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidOutlet(d) {
+      return d.keys().hasAll(['outletCode', 'outletName', 'region', 'state', 'address', 'storeFormat', 'status', 'storeSizeSqft', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['outletCode', 'outletName', 'region', 'state', 'address', 'managerName', 'contactNumber', 'storeFormat', 'status', 'openingDate', 'storeSizeSqft', 'areaManagerId', 'areaManagerName', 'outletManagerId', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.outletCode is string && d.outletCode.size() >= 2 && d.outletCode.size() <= 32
+        && d.outletName is string && d.outletName.size() >= 2 && d.outletName.size() <= 140
+        && d.region is string && d.region.size() >= 1 && d.region.size() <= 80
+        && d.state is string && d.state.size() >= 1 && d.state.size() <= 80
+        && d.address is string && d.address.size() >= 2 && d.address.size() <= 400
+        && optStr(d, 'managerName', 120)
+        && optStr(d, 'contactNumber', 40)
+        && d.storeFormat is string && d.storeFormat.size() >= 1 && d.storeFormat.size() <= 60
+        && d.status in ['active', 'inactive']
+        && optStr(d, 'openingDate', 30)
+        && d.storeSizeSqft is number && d.storeSizeSqft >= 0
+        && optStr(d, 'areaManagerId', 128)
+        && optStr(d, 'areaManagerName', 120)
+        && optStr(d, 'outletManagerId', 128)
+        && isValidId(d.createdBy)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidSiteVisit(d) {
+      return d.keys().hasAll(['visitRef', 'title', 'visitDate', 'inspectorId', 'inspectorName', 'outletIds', 'outletCount', 'completedCount', 'averageScore', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['visitRef', 'title', 'visitDate', 'startTime', 'endTime', 'inspectorId', 'inspectorName', 'region', 'outletIds', 'outletCount', 'completedCount', 'averageScore', 'status', 'overallRemarks', 'submittedAt', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.visitRef is string && d.visitRef.size() >= 3 && d.visitRef.size() <= 40
+        && d.title is string && d.title.size() >= 2 && d.title.size() <= 160
+        && d.visitDate is string && d.visitDate.size() >= 8 && d.visitDate.size() <= 30
+        && optStr(d, 'startTime', 20)
+        && optStr(d, 'endTime', 20)
+        && isValidId(d.inspectorId)
+        && d.inspectorName is string && d.inspectorName.size() >= 1 && d.inspectorName.size() <= 120
+        && optStr(d, 'region', 80)
+        && d.outletIds is list && d.outletIds.size() <= 25 && (d.outletIds.size() == 0 || d.outletIds[0] is string)
+        && d.outletCount is number && d.outletCount >= 0 && d.outletCount <= 25
+        && d.completedCount is number && d.completedCount >= 0
+        && d.averageScore is number && d.averageScore >= 0 && d.averageScore <= 100
+        && d.status in ['draft', 'in_progress', 'submitted']
+        && optStr(d, 'overallRemarks', 2000)
+        && optStr(d, 'submittedAt', 40)
+        && isValidId(d.createdBy)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidInspection(d) {
+      return d.keys().hasAll(['inspectionRef', 'visitId', 'visitRef', 'outletId', 'outletCode', 'outletName', 'visitDate', 'inspectorId', 'inspectorName', 'status', 'overallScore', 'grade', 'locked', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['inspectionRef', 'visitId', 'visitRef', 'outletId', 'outletCode', 'outletName', 'region', 'state', 'visitDate', 'startTime', 'endTime', 'inspectorId', 'inspectorName', 'status', 'overallScore', 'grade', 'categoryScores', 'totalItems', 'answeredItems', 'applicableItems', 'compliantCount', 'minorCount', 'majorCount', 'nonCompliantCount', 'naCount', 'criticalFindingsCount', 'salesMetrics', 'managementNotes', 'positiveObservations', 'improvementAreas', 'recommendations', 'inspectorRemarks', 'managerAcknowledgement', 'acknowledgedBy', 'acknowledgedAt', 'templateId', 'templateVersion', 'locked', 'submittedAt', 'createdAt', 'updatedAt'])
+        && d.inspectionRef is string && d.inspectionRef.size() >= 3 && d.inspectionRef.size() <= 50
+        && isValidId(d.visitId)
+        && d.visitRef is string && d.visitRef.size() >= 3 && d.visitRef.size() <= 40
+        && isValidId(d.outletId)
+        && d.outletCode is string && d.outletCode.size() >= 2 && d.outletCode.size() <= 32
+        && d.outletName is string && d.outletName.size() >= 2 && d.outletName.size() <= 140
+        && optStr(d, 'region', 80)
+        && optStr(d, 'state', 80)
+        && d.visitDate is string && d.visitDate.size() <= 30
+        && optStr(d, 'startTime', 20)
+        && optStr(d, 'endTime', 20)
+        && isValidId(d.inspectorId)
+        && d.inspectorName is string && d.inspectorName.size() >= 1 && d.inspectorName.size() <= 120
+        && d.status in ['draft', 'in_progress', 'submitted']
+        && d.overallScore is number && d.overallScore >= 0 && d.overallScore <= 100
+        && d.grade in ['Excellent', 'Good', 'Needs Improvement', 'Unsatisfactory', 'Pending']
+        && (!('categoryScores' in d) || d.categoryScores is map)
+        && optNum(d, 'totalItems')
+        && optNum(d, 'answeredItems')
+        && optNum(d, 'applicableItems')
+        && optNum(d, 'compliantCount')
+        && optNum(d, 'minorCount')
+        && optNum(d, 'majorCount')
+        && optNum(d, 'nonCompliantCount')
+        && optNum(d, 'naCount')
+        && optNum(d, 'criticalFindingsCount')
+        && (!('salesMetrics' in d) || d.salesMetrics is map)
+        && (!('managementNotes' in d) || d.managementNotes is map)
+        && optStr(d, 'positiveObservations', 2000)
+        && optStr(d, 'improvementAreas', 2000)
+        && optStr(d, 'recommendations', 2000)
+        && optStr(d, 'inspectorRemarks', 2000)
+        && optStr(d, 'managerAcknowledgement', 1000)
+        && optStr(d, 'acknowledgedBy', 120)
+        && optStr(d, 'acknowledgedAt', 40)
+        && optStr(d, 'templateId', 128)
+        && optNum(d, 'templateVersion')
+        && d.locked is bool
+        && optStr(d, 'submittedAt', 40)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidTemplate(d) {
+      return d.keys().hasAll(['name', 'version', 'isActive', 'categories', 'scoringValues', 'thresholds', 'updatedBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['name', 'description', 'version', 'isActive', 'categories', 'scoringValues', 'categoryWeights', 'thresholds', 'updatedBy', 'createdAt', 'updatedAt'])
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 140
+        && optStr(d, 'description', 500)
+        && d.version is number && d.version >= 1
+        && d.isActive is bool
+        && d.categories is list && d.categories.size() <= 25
+        && d.scoringValues is map
+        && (!('categoryWeights' in d) || d.categoryWeights is map)
+        && d.thresholds is map
+        && isValidId(d.updatedBy)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidResponse(d) {
+      return d.keys().hasAll(['inspectionId', 'visitId', 'outletId', 'categoryId', 'categoryName', 'itemId', 'itemText', 'response', 'score', 'riskLevel', 'updatedBy', 'updatedAt'])
+        && d.keys().hasOnly(['inspectionId', 'visitId', 'outletId', 'categoryId', 'categoryName', 'itemId', 'itemText', 'response', 'score', 'notes', 'riskLevel', 'recommendation', 'responsiblePerson', 'responsibleUserId', 'targetDate', 'photoIds', 'updatedBy', 'updatedAt'])
+        && isValidId(d.inspectionId)
+        && isValidId(d.visitId)
+        && isValidId(d.outletId)
+        && d.categoryId is string && d.categoryId.size() >= 1 && d.categoryId.size() <= 40
+        && d.categoryName is string && d.categoryName.size() >= 1 && d.categoryName.size() <= 140
+        && d.itemId is string && d.itemId.size() >= 1 && d.itemId.size() <= 64
+        && d.itemText is string && d.itemText.size() >= 1 && d.itemText.size() <= 240
+        && d.response in ['compliant', 'minor', 'major', 'non_compliant', 'na']
+        && d.score is number && d.score >= 0 && d.score <= 100
+        && optStr(d, 'notes', 1500)
+        && d.riskLevel in ['low', 'medium', 'high', 'critical']
+        && optStr(d, 'recommendation', 1000)
+        && optStr(d, 'responsiblePerson', 120)
+        && optStr(d, 'responsibleUserId', 128)
+        && optStr(d, 'targetDate', 30)
+        && optStrList(d, 'photoIds', 10)
+        && isValidId(d.updatedBy)
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidFinding(d) {
+      return d.keys().hasAll(['findingRef', 'outletId', 'outletName', 'description', 'severity', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['findingRef', 'visitId', 'visitRef', 'inspectionId', 'inspectionRef', 'outletId', 'outletCode', 'outletName', 'region', 'categoryId', 'categoryName', 'itemId', 'description', 'severity', 'rootCause', 'recommendation', 'responsiblePerson', 'responsibleUserId', 'targetDate', 'status', 'photoIds', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.findingRef is string && d.findingRef.size() >= 3 && d.findingRef.size() <= 40
+        && optStr(d, 'visitId', 128)
+        && optStr(d, 'visitRef', 40)
+        && optStr(d, 'inspectionId', 128)
+        && optStr(d, 'inspectionRef', 50)
+        && isValidId(d.outletId)
+        && optStr(d, 'outletCode', 32)
+        && d.outletName is string && d.outletName.size() >= 1 && d.outletName.size() <= 140
+        && optStr(d, 'region', 80)
+        && optStr(d, 'categoryId', 40)
+        && optStr(d, 'categoryName', 140)
+        && optStr(d, 'itemId', 64)
+        && d.description is string && d.description.size() >= 2 && d.description.size() <= 2000
+        && d.severity in ['critical', 'high', 'medium', 'low']
+        && optStr(d, 'rootCause', 1000)
+        && optStr(d, 'recommendation', 1000)
+        && optStr(d, 'responsiblePerson', 120)
+        && optStr(d, 'responsibleUserId', 128)
+        && optStr(d, 'targetDate', 30)
+        && d.status in ['open', 'in_progress', 'pending_verification', 'completed', 'closed']
+        && optStrList(d, 'photoIds', 10)
+        && isValidId(d.createdBy)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAction(d) {
+      return d.keys().hasAll(['actionRef', 'outletId', 'outletName', 'problemDescription', 'requiredAction', 'assignedById', 'dueDate', 'priority', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['actionRef', 'findingId', 'findingRef', 'visitId', 'inspectionId', 'outletId', 'outletCode', 'outletName', 'region', 'categoryName', 'problemDescription', 'requiredAction', 'responsiblePerson', 'responsibleUserId', 'assignedBy', 'assignedById', 'dateAssigned', 'dueDate', 'priority', 'status', 'completionRemarks', 'beforePhotoIds', 'completionPhotoIds', 'verifiedBy', 'verifiedById', 'closureDate', 'createdAt', 'updatedAt'])
+        && d.actionRef is string && d.actionRef.size() >= 3 && d.actionRef.size() <= 40
+        && optStr(d, 'findingId', 128)
+        && optStr(d, 'findingRef', 40)
+        && optStr(d, 'visitId', 128)
+        && optStr(d, 'inspectionId', 128)
+        && isValidId(d.outletId)
+        && optStr(d, 'outletCode', 32)
+        && d.outletName is string && d.outletName.size() >= 1 && d.outletName.size() <= 140
+        && optStr(d, 'region', 80)
+        && optStr(d, 'categoryName', 140)
+        && d.problemDescription is string && d.problemDescription.size() >= 2 && d.problemDescription.size() <= 2000
+        && d.requiredAction is string && d.requiredAction.size() >= 2 && d.requiredAction.size() <= 2000
+        && optStr(d, 'responsiblePerson', 120)
+        && optStr(d, 'responsibleUserId', 128)
+        && optStr(d, 'assignedBy', 120)
+        && isValidId(d.assignedById)
+        && optStr(d, 'dateAssigned', 30)
+        && d.dueDate is string && d.dueDate.size() >= 8 && d.dueDate.size() <= 30
+        && d.priority in ['critical', 'high', 'medium', 'low']
+        && d.status in ['open', 'in_progress', 'pending_verification', 'completed', 'closed']
+        && optStr(d, 'completionRemarks', 2000)
+        && optStrList(d, 'beforePhotoIds', 10)
+        && optStrList(d, 'completionPhotoIds', 10)
+        && optStr(d, 'verifiedBy', 120)
+        && optStr(d, 'verifiedById', 128)
+        && optStr(d, 'closureDate', 30)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidPhoto(d) {
+      return d.keys().hasAll(['outletId', 'photoType', 'storagePath', 'downloadUrl', 'uploadedBy', 'createdAt'])
+        && d.keys().hasOnly(['outletId', 'visitId', 'inspectionId', 'itemId', 'findingId', 'actionId', 'photoType', 'description', 'storagePath', 'downloadUrl', 'fileName', 'contentType', 'sizeBytes', 'uploadedBy', 'uploadedByName', 'createdAt'])
+        && isValidId(d.outletId)
+        && optStr(d, 'visitId', 128)
+        && optStr(d, 'inspectionId', 128)
+        && optStr(d, 'itemId', 64)
+        && optStr(d, 'findingId', 128)
+        && optStr(d, 'actionId', 128)
+        && d.photoType in ['inspection', 'before', 'after', 'completion']
+        && optStr(d, 'description', 500)
+        && d.storagePath is string && d.storagePath.size() >= 1 && d.storagePath.size() <= 500
+        && d.downloadUrl is string && d.downloadUrl.size() >= 1 && d.downloadUrl.size() <= 1500
+        && optStr(d, 'fileName', 200)
+        && optStr(d, 'contentType', 80)
+        && optNum(d, 'sizeBytes')
+        && isValidId(d.uploadedBy)
+        && optStr(d, 'uploadedByName', 120)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidReport(d) {
+      return d.keys().hasAll(['reportRef', 'reportType', 'title', 'generatedBy', 'createdAt'])
+        && d.keys().hasOnly(['reportRef', 'reportType', 'title', 'visitId', 'inspectionId', 'outletId', 'outletName', 'region', 'overallScore', 'grade', 'criticalCount', 'generatedBy', 'generatedByName', 'createdAt'])
+        && d.reportRef is string && d.reportRef.size() >= 3 && d.reportRef.size() <= 50
+        && d.reportType in ['site_visit', 'outlet_inspection', 'monthly', 'regional', 'comparison', 'overdue_actions', 'critical_issues']
+        && d.title is string && d.title.size() >= 2 && d.title.size() <= 200
+        && optStr(d, 'visitId', 128)
+        && optStr(d, 'inspectionId', 128)
+        && optStr(d, 'outletId', 128)
+        && optStr(d, 'outletName', 140)
+        && optStr(d, 'region', 80)
+        && optNum(d, 'overallScore')
+        && optStr(d, 'grade', 40)
+        && optNum(d, 'criticalCount')
+        && isValidId(d.generatedBy)
+        && optStr(d, 'generatedByName', 120)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(d) {
+      return d.keys().hasAll(['entityType', 'entityId', 'action', 'summary', 'actorId', 'createdAt'])
+        && d.keys().hasOnly(['entityType', 'entityId', 'entityRef', 'action', 'summary', 'actorId', 'actorName', 'actorRole', 'createdAt'])
+        && d.entityType is string && d.entityType.size() <= 60
+        && d.entityId is string && d.entityId.size() <= 128
+        && optStr(d, 'entityRef', 60)
+        && d.action is string && d.action.size() <= 60
+        && d.summary is string && d.summary.size() <= 1000
+        && isValidId(d.actorId)
+        && optStr(d, 'actorName', 120)
+        && optStr(d, 'actorRole', 60)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidNotification(d) {
+      return d.keys().hasAll(['userId', 'title', 'message', 'type', 'read', 'createdAt'])
+        && d.keys().hasOnly(['userId', 'title', 'message', 'type', 'entityType', 'entityId', 'read', 'createdAt'])
+        && isValidId(d.userId)
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.message is string && d.message.size() >= 1 && d.message.size() <= 500
+        && d.type in ['critical_finding', 'overdue_action', 'action_submitted', 'visit_submitted', 'info']
+        && optStr(d, 'entityType', 60)
+        && optStr(d, 'entityId', 128)
+        && d.read is bool
+        && d.createdAt is timestamp;
+    }
+
+    function isValidSettings(d) {
+      return d.keys().hasAll(['companyName', 'currencyCode', 'currencySymbol', 'defaultScoringValues', 'defaultThresholds', 'updatedBy', 'updatedAt'])
+        && d.keys().hasOnly(['companyName', 'currencyCode', 'currencySymbol', 'defaultScoringValues', 'defaultThresholds', 'auditFrequencyDays', 'updatedBy', 'updatedAt'])
+        && d.companyName is string && d.companyName.size() >= 1 && d.companyName.size() <= 140
+        && d.currencyCode is string && d.currencyCode.size() <= 10
+        && d.currencySymbol is string && d.currencySymbol.size() <= 10
+        && d.defaultScoringValues is map
+        && d.defaultThresholds is map
+        && optNum(d, 'auditFrequencyDays')
+        && isValidId(d.updatedBy)
+        && d.updatedAt is timestamp;
+    }
+
+    // ---------- 1. Users (PII Protected) ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerified() && (request.auth.uid == userId || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(userId) && isVerified() && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedAdmin() && request.auth.uid == userId)
+          || isSuperAdmin()
+          || (request.auth.uid == userId && incoming().role == 'outlet_manager' && incoming().assignedOutletIds.size() == 0)
+        );
+      allow update: if isValidId(userId) && isVerified() && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().assignedOutletIds == existing().assignedOutletIds
+            && incoming().isActive == existing().isActive
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'phone', 'jobTitle', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isSuperAdmin() && userId != request.auth.uid;
+    }
+
+    // ---------- 2. Non-PII Staff Directory ----------
+    match /staffDirectory/{userId} {
+      allow get: if isValidId(userId) && isVerified();
+      allow list: if isVerified();
+      allow create: if isValidId(userId) && isVerified() && isValidStaffEntry(incoming())
+        && incoming().uid == userId
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || (request.auth.uid == userId && incoming().role == 'outlet_manager'));
+      allow update: if isValidId(userId) && isVerified() && isValidStaffEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (request.auth.uid == userId && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'jobTitle', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    // ---------- 3. Outlets ----------
+    match /outlets/{outletId} {
+      allow get: if isValidId(outletId) && canReadOutlet(outletId);
+      allow list: if isManagementOrAbove() || (isOutletManager() && resource.data.outletManagerId == request.auth.uid);
+      allow create: if isValidId(outletId) && isOpsOrAdmin() && isValidOutlet(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(outletId) && isOpsOrAdmin() && isValidOutlet(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['outletCode', 'outletName', 'region', 'state', 'address', 'managerName', 'contactNumber', 'storeFormat', 'status', 'openingDate', 'storeSizeSqft', 'areaManagerId', 'areaManagerName', 'outletManagerId', 'updatedAt']);
+      allow delete: if isValidId(outletId) && isSuperAdmin();
+    }
+
+    // ---------- 4. Site Visits (Multi-Outlet) ----------
+    match /siteVisits/{visitId} {
+      allow get: if isValidId(visitId) && isManagementOrAbove();
+      allow list: if isManagementOrAbove();
+      allow create: if isValidId(visitId) && isOpsOrAdmin() && isValidSiteVisit(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(visitId) && isOpsOrAdmin() && isValidSiteVisit(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (existing().status != 'submitted' && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'visitDate', 'startTime', 'endTime', 'region', 'outletIds', 'outletCount', 'completedCount', 'averageScore', 'status', 'overallRemarks', 'submittedAt', 'updatedAt']))
+          || (existing().status == 'submitted' && incoming().diff(existing()).affectedKeys().hasOnly(['completedCount', 'averageScore', 'overallRemarks', 'updatedAt']))
+        );
+      allow delete: if isValidId(visitId) && (isSuperAdmin() || (isOpsOrAdmin() && existing().status != 'submitted' && existing().createdBy == request.auth.uid));
+    }
+
+    // ---------- 5. Outlet Inspections ----------
+    match /outletInspections/{inspectionId} {
+      allow get: if isValidId(inspectionId) && canReadOutlet(existing().outletId);
+      allow list: if isManagementOrAbove() || (isOutletManager() && resource.data.outletId in userProfile().assignedOutletIds);
+      allow create: if isValidId(inspectionId) && isOpsOrAdmin() && isValidInspection(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(inspectionId) && isVerified() && isValidInspection(incoming())
+        && incoming().visitId == existing().visitId
+        && incoming().outletId == existing().outletId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Super Admin correction
+          isSuperAdmin()
+          // Tier 2: Ops/Area manager editing unlocked draft/in-progress inspection
+          || (isOpsOrAdmin() && existing().locked == false && incoming().diff(existing()).affectedKeys().hasOnly(['startTime', 'endTime', 'status', 'overallScore', 'grade', 'categoryScores', 'totalItems', 'answeredItems', 'applicableItems', 'compliantCount', 'minorCount', 'majorCount', 'nonCompliantCount', 'naCount', 'criticalFindingsCount', 'salesMetrics', 'managementNotes', 'positiveObservations', 'improvementAreas', 'recommendations', 'inspectorRemarks', 'locked', 'submittedAt', 'updatedAt']))
+          // Tier 3: Outlet Manager acknowledging a submitted inspection for their outlet
+          || (isOutletManager() && existing().outletId in userProfile().assignedOutletIds && existing().status == 'submitted' && incoming().diff(existing()).affectedKeys().hasOnly(['managerAcknowledgement', 'acknowledgedBy', 'acknowledgedAt', 'updatedAt']))
+        );
+      allow delete: if isValidId(inspectionId) && (isSuperAdmin() || (isOpsOrAdmin() && existing().locked == false));
+    }
+
+    // ---------- 6. Inspection Templates ----------
+    match /inspectionTemplates/{templateId} {
+      allow get: if isValidId(templateId) && isVerified();
+      allow list: if isVerified();
+      allow create: if isValidId(templateId) && isSuperAdmin() && isValidTemplate(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(templateId) && isSuperAdmin() && isValidTemplate(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'version', 'isActive', 'categories', 'scoringValues', 'categoryWeights', 'thresholds', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(templateId) && isSuperAdmin();
+    }
+
+    // ---------- 7. Inspection Responses ----------
+    match /inspectionResponses/{responseId} {
+      allow get: if isValidId(responseId) && canReadOutlet(existing().outletId);
+      allow list: if isManagementOrAbove() || (isOutletManager() && resource.data.outletId in userProfile().assignedOutletIds);
+      allow create: if isValidId(responseId) && isOpsOrAdmin() && isValidResponse(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(responseId) && isOpsOrAdmin() && isValidResponse(incoming())
+        && incoming().inspectionId == existing().inspectionId
+        && incoming().outletId == existing().outletId
+        && incoming().itemId == existing().itemId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (get(/databases/$(database)/documents/outletInspections/$(existing().inspectionId)).data.locked == false
+              && incoming().diff(existing()).affectedKeys().hasOnly(['response', 'score', 'notes', 'riskLevel', 'recommendation', 'responsiblePerson', 'responsibleUserId', 'targetDate', 'photoIds', 'updatedBy', 'updatedAt']))
+        );
+      allow delete: if isValidId(responseId) && isSuperAdmin();
+    }
+
+    // ---------- 8. Findings ----------
+    match /findings/{findingId} {
+      allow get: if isValidId(findingId) && canReadOutlet(existing().outletId);
+      allow list: if isManagementOrAbove() || (isOutletManager() && resource.data.outletId in userProfile().assignedOutletIds);
+      allow create: if isValidId(findingId) && isOpsOrAdmin() && isValidFinding(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(findingId) && isVerified() && isValidFinding(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().outletId == existing().outletId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (isOpsOrAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'severity', 'rootCause', 'recommendation', 'responsiblePerson', 'responsibleUserId', 'targetDate', 'status', 'photoIds', 'updatedAt']))
+          || (isOutletManager() && existing().outletId in userProfile().assignedOutletIds && incoming().status in ['in_progress', 'pending_verification'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isValidId(findingId) && isSuperAdmin();
+    }
+
+    // ---------- 9. Corrective Actions ----------
+    match /correctiveActions/{actionId} {
+      allow get: if isValidId(actionId) && canReadOutlet(existing().outletId);
+      allow list: if isManagementOrAbove() || (isOutletManager() && resource.data.outletId in userProfile().assignedOutletIds);
+      allow create: if isValidId(actionId) && isOpsOrAdmin() && isValidAction(incoming())
+        && incoming().assignedById == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(actionId) && isVerified() && isValidAction(incoming())
+        && incoming().assignedById == existing().assignedById
+        && incoming().outletId == existing().outletId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Ops/Area/Super Admin can manage and verify/close actions
+          (isOpsOrAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['problemDescription', 'requiredAction', 'responsiblePerson', 'responsibleUserId', 'dueDate', 'priority', 'status', 'completionRemarks', 'beforePhotoIds', 'completionPhotoIds', 'verifiedBy', 'verifiedById', 'closureDate', 'updatedAt']))
+          // Tier 2: Outlet manager can update progress and submit completion evidence (cannot self-close)
+          || (isOutletManager() && existing().outletId in userProfile().assignedOutletIds && existing().status != 'closed' && incoming().status in ['in_progress', 'pending_verification'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completionRemarks', 'completionPhotoIds', 'updatedAt']))
+        );
+      allow delete: if isValidId(actionId) && isSuperAdmin();
+    }
+
+    // ---------- 10. Photo Evidence ----------
+    match /photoEvidence/{photoId} {
+      allow get: if isValidId(photoId) && canReadOutlet(existing().outletId);
+      allow list: if isManagementOrAbove() || (isOutletManager() && resource.data.outletId in userProfile().assignedOutletIds);
+      allow create: if isValidId(photoId) && isVerified() && isValidPhoto(incoming())
+        && incoming().uploadedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isOpsOrAdmin() || (isOutletManager() && incoming().outletId in userProfile().assignedOutletIds));
+      allow update: if isValidId(photoId) && (isSuperAdmin() || (isOpsOrAdmin() && incoming().uploadedBy == existing().uploadedBy && incoming().createdAt == existing().createdAt && isValidPhoto(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'findingId', 'actionId'])));
+      allow delete: if isValidId(photoId) && (isSuperAdmin() || (isOpsOrAdmin() && existing().uploadedBy == request.auth.uid));
+    }
+
+    // ---------- 11. Audit Reports ----------
+    match /auditReports/{reportId} {
+      allow get: if isValidId(reportId) && isVerified() && (isManagementOrAbove() || (isOutletManager() && 'outletId' in existing() && existing().outletId in userProfile().assignedOutletIds));
+      allow list: if isManagementOrAbove() || (isOutletManager() && resource.data.outletId in userProfile().assignedOutletIds);
+      allow create: if isValidId(reportId) && isManagementOrAbove() && isValidReport(incoming())
+        && incoming().generatedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(reportId) && isSuperAdmin();
+    }
+
+    // ---------- 12. Immutable Audit Logs ----------
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isManagementOrAbove();
+      allow list: if isManagementOrAbove();
+      allow create: if isValidId(logId) && isVerified() && isValidAuditLog(incoming())
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ---------- 13. Notifications ----------
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isVerified() && existing().userId == request.auth.uid;
+      allow list: if isVerified() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(notificationId) && isOpsOrAdmin() && isValidNotification(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(notificationId) && isVerified() && existing().userId == request.auth.uid
+        && isValidNotification(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notificationId) && isVerified() && existing().userId == request.auth.uid;
+    }
+
+    // ---------- 14. App Settings ----------
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isVerified();
+      allow list: if isVerified();
+      allow create: if isValidId(settingId) && isSuperAdmin() && isValidSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isSuperAdmin() && isValidSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'currencyCode', 'currencySymbol', 'defaultScoringValues', 'defaultThresholds', 'auditFrequencyDays', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}
