@@ -211,6 +211,7 @@ export const DEFAULT_CATEGORIES: ChecklistCategoryDef[] = [
   },
 ];
 
+export const ALL_REGIONS_LABEL = 'All Regions';
 export const REGIONS = ['Central', 'Northern', 'Southern', 'East Coast', 'East Malaysia'];
 
 export const STATES_BY_REGION: Record<string, string[]> = {

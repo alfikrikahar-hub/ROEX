@@ -128,6 +128,7 @@ export function AppShell({ activeView, breadcrumb, onNavigate, onNewVisit, child
             <p className="text-sm font-medium text-white truncate">{profile?.displayName}</p>
             <p className="text-xs text-slate-300 truncate">
               {ROLE_LABELS[profile?.role || ''] || 'User'}
+              {profile?.role === 'super_admin' ? ' · All Regions' : ''}
             </p>
           </div>
         </div>

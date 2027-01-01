@@ -42,12 +42,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const snap = await getDoc(userRef);
       if (snap.exists()) {
-        return snap.data() as UserProfile;
+        const existing = snap.data() as UserProfile;
+        if (existing.role === 'super_admin' && existing.assignedRegion !== 'All Regions') {
+          const updated: UserProfile = { ...existing, assignedRegion: 'All Regions' };
+          await setDoc(
+            userRef,
+            { assignedRegion: 'All Regions', updatedAt: serverTimestamp() },
+            { merge: true }
+          );
+          await setDoc(
+            staffRef,
+            {
+              uid: user.uid,
+              displayName: existing.displayName,
+              role: existing.role,
+              assignedRegion: 'All Regions',
+              jobTitle: existing.jobTitle || 'Head of Retail Operations',
+              isActive: existing.isActive,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+          return updated;
+        }
+        return existing;
       }
 
       const isBootstrap =
         user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() && user.emailVerified;
       const initialRole: UserRole = isBootstrap ? 'super_admin' : 'outlet_manager';
+      const initialRegion = isBootstrap ? 'All Regions' : 'Central';
       const displayName = (user.displayName || user.email?.split('@')[0] || 'Team Member').slice(0, 120);
 
       const newProfile: UserProfile = {
@@ -56,7 +80,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         displayName,
         photoURL: (user.photoURL || '').slice(0, 500),
         role: initialRole,
-        assignedRegion: 'Central',
+        assignedRegion: initialRegion,
         assignedOutletIds: [],
         phone: '',
         jobTitle: isBootstrap ? 'Head of Retail Operations' : 'Outlet Manager',
@@ -73,7 +97,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         uid: user.uid,
         displayName,
         role: initialRole,
-        assignedRegion: 'Central',
+        assignedRegion: initialRegion,
         jobTitle: newProfile.jobTitle,
         isActive: true,
         updatedAt: serverTimestamp(),

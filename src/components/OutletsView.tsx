@@ -125,8 +125,8 @@ export function OutletsView({
         status: form.status,
         openingDate: form.openingDate,
         storeSizeSqft: Number(form.storeSizeSqft) || 0,
-        areaManagerId: form.areaManagerId,
-        areaManagerName: form.areaManagerName,
+        areaManagerId: form.areaManagerId || (isSuperAdmin ? actor.uid : ''),
+        areaManagerName: form.areaManagerName || (isSuperAdmin ? actor.displayName : ''),
         outletManagerId: form.outletManagerId,
       };
       if (editing) {

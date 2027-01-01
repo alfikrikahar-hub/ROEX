@@ -38,6 +38,7 @@ import {
   fetchPhotoEvidence,
   fetchSiteVisits,
   fetchStaffDirectory,
+  syncSuperAdminAssignments,
 } from './services/firestoreService';
 import { getFriendlyErrorMessage } from './lib/firebase';
 
@@ -56,7 +57,7 @@ const VIEW_LABELS: Record<AppView, string> = {
 };
 
 function AppContent() {
-  const { profile, authReady, canManageOps, isSuperAdmin } = useAuth();
+  const { profile, authReady, canManageOps, isSuperAdmin, refreshProfile } = useAuth();
   const { showToast } = useToast();
 
   const [view, setView] = useState<AppView>('dashboard');
@@ -102,7 +103,16 @@ function AppContent() {
         fetchAppSettings(),
       ]);
 
-      setOutlets(outletList);
+      let syncedOutlets = outletList;
+      if (profile.role === 'super_admin') {
+        const syncResult = await syncSuperAdminAssignments(profile, outletList);
+        syncedOutlets = syncResult.updatedOutlets;
+        if (syncResult.profileChanged) {
+          await refreshProfile();
+        }
+      }
+
+      setOutlets(syncedOutlets);
       setVisits(visitList);
       setInspections(inspList);
       setFindings(findingList);
@@ -116,7 +126,7 @@ function AppContent() {
     } finally {
       setDataLoading(false);
     }
-  }, [profile, showToast]);
+  }, [profile, showToast, refreshProfile]);
 
   useEffect(() => {
     if (authReady && profile) {

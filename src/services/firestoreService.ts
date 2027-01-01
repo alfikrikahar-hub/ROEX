@@ -113,12 +113,20 @@ export async function adminUpdateUser(
   actor: UserProfile
 ): Promise<void> {
   try {
+    const isPromotingToSuperAdmin = updates.role === 'super_admin';
+    const normalizedUpdates = isPromotingToSuperAdmin
+      ? {
+          ...updates,
+          assignedRegion: 'All Regions',
+          assignedOutletIds: updates.assignedOutletIds?.slice(0, 25),
+        }
+      : updates;
     const batch = writeBatch(db);
     const userRef = doc(db, 'users', uid);
     batch.update(
       userRef,
       stripUndefined({
-        ...updates,
+        ...normalizedUpdates,
         updatedAt: serverTimestamp(),
       })
     );
@@ -127,11 +135,11 @@ export async function adminUpdateUser(
       staffRef,
       stripUndefined({
         uid,
-        displayName: updates.displayName || 'User',
-        role: updates.role || 'outlet_manager',
-        assignedRegion: updates.assignedRegion,
-        jobTitle: updates.jobTitle,
-        isActive: updates.isActive ?? true,
+        displayName: normalizedUpdates.displayName || 'User',
+        role: normalizedUpdates.role || 'outlet_manager',
+        assignedRegion: normalizedUpdates.assignedRegion,
+        jobTitle: normalizedUpdates.jobTitle,
+        isActive: normalizedUpdates.isActive ?? true,
         updatedAt: serverTimestamp(),
       }),
       { merge: true }
@@ -141,7 +149,7 @@ export async function adminUpdateUser(
       entityType: 'user',
       entityId: uid,
       action: 'role_updated',
-      summary: `Updated user access (${updates.role || 'profile'}) by ${actor.displayName}`,
+      summary: `Updated user access (${normalizedUpdates.role || 'profile'}) by ${actor.displayName}`,
       actorId: actor.uid,
       actorName: actor.displayName,
       actorRole: actor.role,
@@ -149,6 +157,75 @@ export async function adminUpdateUser(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
   }
+}
+
+export async function syncSuperAdminAssignments(
+  actor: UserProfile,
+  outlets: Outlet[]
+): Promise<{ profileChanged: boolean; updatedOutlets: Outlet[] }> {
+  if (actor.role !== 'super_admin') {
+    return { profileChanged: false, updatedOutlets: outlets };
+  }
+
+  const targetOutletIds = outlets.map((o) => o.id).slice(0, 25);
+  const currentSorted = [...(actor.assignedOutletIds || [])].slice(0, 25).sort();
+  const targetSorted = [...targetOutletIds].sort();
+  const outletsMismatch =
+    currentSorted.length !== targetSorted.length ||
+    currentSorted.some((id, idx) => id !== targetSorted[idx]);
+  const regionMismatch = actor.assignedRegion !== 'All Regions';
+
+  const outletsMissingAreaManager = outlets.filter((o) => !o.areaManagerId);
+  let profileChanged = false;
+  let updatedOutlets = outlets;
+
+  try {
+    if (outletsMismatch || regionMismatch || outletsMissingAreaManager.length > 0) {
+      const batch = writeBatch(db);
+      if (outletsMismatch || regionMismatch) {
+        batch.update(doc(db, 'users', actor.uid), {
+          assignedRegion: 'All Regions',
+          assignedOutletIds: targetOutletIds,
+          updatedAt: serverTimestamp(),
+        });
+        batch.set(
+          doc(db, 'staffDirectory', actor.uid),
+          {
+            uid: actor.uid,
+            displayName: actor.displayName,
+            role: actor.role,
+            assignedRegion: 'All Regions',
+            jobTitle: actor.jobTitle || 'Head of Retail Operations',
+            isActive: actor.isActive,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        profileChanged = true;
+      }
+
+      if (outletsMissingAreaManager.length > 0) {
+        outletsMissingAreaManager.slice(0, 200).forEach((o) => {
+          batch.update(doc(db, 'outlets', o.id), {
+            areaManagerId: actor.uid,
+            areaManagerName: actor.displayName,
+            updatedAt: serverTimestamp(),
+          });
+        });
+        updatedOutlets = outlets.map((o) =>
+          !o.areaManagerId
+            ? { ...o, areaManagerId: actor.uid, areaManagerName: actor.displayName }
+            : o
+        );
+      }
+
+      await batch.commit();
+    }
+  } catch (err) {
+    console.warn('Super Admin assignment sync skipped:', err);
+  }
+
+  return { profileChanged, updatedOutlets };
 }
 
 // ---------- Settings ----------
@@ -341,6 +418,10 @@ export async function createOutlet(
   actor: UserProfile
 ): Promise<string> {
   try {
+    const areaManagerId =
+      data.areaManagerId || (actor.role === 'super_admin' ? actor.uid : '');
+    const areaManagerName =
+      data.areaManagerName || (actor.role === 'super_admin' ? actor.displayName : '');
     const docRef = await addDoc(
       collection(db, 'outlets'),
       stripUndefined({
@@ -355,14 +436,24 @@ export async function createOutlet(
         status: data.status,
         openingDate: data.openingDate || '',
         storeSizeSqft: Number(data.storeSizeSqft) || 0,
-        areaManagerId: data.areaManagerId || '',
-        areaManagerName: data.areaManagerName || '',
+        areaManagerId,
+        areaManagerName,
         outletManagerId: data.outletManagerId || '',
         createdBy: actor.uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       })
     );
+    if (actor.role === 'super_admin') {
+      const nextOutletIds = Array.from(
+        new Set([...(actor.assignedOutletIds || []), docRef.id])
+      ).slice(0, 25);
+      await updateDoc(doc(db, 'users', actor.uid), {
+        assignedRegion: 'All Regions',
+        assignedOutletIds: nextOutletIds,
+        updatedAt: serverTimestamp(),
+      });
+    }
     await recordAuditLog({
       entityType: 'outlet',
       entityId: docRef.id,

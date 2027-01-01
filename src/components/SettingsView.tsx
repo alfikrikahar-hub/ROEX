@@ -17,7 +17,7 @@ import {
   saveAppSettings,
   saveInspectionTemplate,
 } from '../services/firestoreService';
-import { REGIONS, ROLE_LABELS } from '../constants/defaultTemplate';
+import { ALL_REGIONS_LABEL, REGIONS, ROLE_LABELS } from '../constants/defaultTemplate';
 import { getFriendlyErrorMessage } from '../lib/firebase';
 import { useToast } from '../contexts/ToastContext';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -149,9 +149,32 @@ export function SettingsView({
 
   const handleUserRoleUpdate = async (u: UserProfile, role: UserRole) => {
     try {
-      await adminUpdateUser(u.uid, { role, displayName: u.displayName, assignedRegion: u.assignedRegion, isActive: u.isActive }, actor);
-      setUsers((prev) => prev.map((x) => (x.uid === u.uid ? { ...x, role } : x)));
-      showToast(`Updated ${u.displayName} to ${ROLE_LABELS[role]}.`);
+      const nextRegion = role === 'super_admin' ? ALL_REGIONS_LABEL : u.assignedRegion || 'Central';
+      const nextOutlets =
+        role === 'super_admin' ? outlets.map((o) => o.id).slice(0, 25) : u.assignedOutletIds;
+      await adminUpdateUser(
+        u.uid,
+        {
+          role,
+          displayName: u.displayName,
+          assignedRegion: nextRegion,
+          assignedOutletIds: nextOutlets,
+          isActive: u.isActive,
+        },
+        actor
+      );
+      setUsers((prev) =>
+        prev.map((x) =>
+          x.uid === u.uid
+            ? { ...x, role, assignedRegion: nextRegion, assignedOutletIds: nextOutlets }
+            : x
+        )
+      );
+      showToast(
+        role === 'super_admin'
+          ? `Updated ${u.displayName} to ${ROLE_LABELS[role]} (${ALL_REGIONS_LABEL}, all outlets).`
+          : `Updated ${u.displayName} to ${ROLE_LABELS[role]}.`
+      );
     } catch (err) {
       showToast(getFriendlyErrorMessage(err), 'error');
     }
@@ -405,37 +428,63 @@ export function SettingsView({
                         </select>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-700">
-                        <select
-                          value={u.assignedRegion || 'Central'}
-                          onChange={async (e) => {
-                            await adminUpdateUser(u.uid, { assignedRegion: e.target.value, displayName: u.displayName, role: u.role, isActive: u.isActive }, actor);
-                            setUsers((prev) => prev.map((x) => (x.uid === u.uid ? { ...x, assignedRegion: e.target.value } : x)));
-                          }}
-                          className="h-8 px-2 text-xs border border-slate-200 rounded bg-white"
-                        >
-                          {REGIONS.map((r) => <option key={r} value={r}>{r}</option>)}
-                        </select>
+                        {u.role === 'super_admin' ? (
+                          <span className="inline-block py-1.5 font-medium text-[#0F2744]">
+                            {ALL_REGIONS_LABEL}
+                          </span>
+                        ) : (
+                          <select
+                            value={u.assignedRegion || 'Central'}
+                            onChange={async (e) => {
+                              await adminUpdateUser(u.uid, { assignedRegion: e.target.value, displayName: u.displayName, role: u.role, isActive: u.isActive }, actor);
+                              setUsers((prev) => prev.map((x) => (x.uid === u.uid ? { ...x, assignedRegion: e.target.value } : x)));
+                            }}
+                            className="h-8 px-2 text-xs border border-slate-200 rounded bg-white"
+                          >
+                            {REGIONS.map((r) => <option key={r} value={r}>{r}</option>)}
+                          </select>
+                        )}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="flex flex-wrap gap-1.5 max-w-md">
-                          {outlets.map((o) => {
-                            const assigned = u.assignedOutletIds.includes(o.id);
-                            return (
-                              <button
-                                key={o.id}
-                                type="button"
-                                onClick={() => handleToggleOutletAssign(u, o.id)}
-                                className={`px-2 py-1 text-[11px] font-mono rounded border cursor-pointer ${
-                                  assigned
-                                    ? 'bg-[#0D9488] text-white border-[#0D9488]'
-                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                                }`}
-                              >
-                                {o.outletCode}
-                              </button>
-                            );
-                          })}
-                        </div>
+                        {u.role === 'super_admin' ? (
+                          <div className="space-y-1.5 max-w-md">
+                            <p className="text-xs font-medium text-[#0F766E]">
+                              All outlets assigned automatically ({outlets.length})
+                            </p>
+                            {outlets.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {outlets.map((o) => (
+                                  <span
+                                    key={o.id}
+                                    className="px-2 py-1 text-[11px] font-mono rounded border bg-[#0D9488] text-white border-[#0D9488]"
+                                  >
+                                    {o.outletCode}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5 max-w-md">
+                            {outlets.map((o) => {
+                              const assigned = u.assignedOutletIds.includes(o.id);
+                              return (
+                                <button
+                                  key={o.id}
+                                  type="button"
+                                  onClick={() => handleToggleOutletAssign(u, o.id)}
+                                  className={`px-2 py-1 text-[11px] font-mono rounded border cursor-pointer ${
+                                    assigned
+                                      ? 'bg-[#0D9488] text-white border-[#0D9488]'
+                                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  {o.outletCode}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}
