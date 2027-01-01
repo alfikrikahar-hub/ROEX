@@ -1,17 +1,3 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
-import firebaseConfig from '../../firebase-applet-config.json';
-
-const app = initializeApp(firebaseConfig);
-
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
-export const storage = getStorage(app);
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
-
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'alfikri.kahar@gmail.com';
 
 export enum OperationType {
@@ -48,21 +34,17 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
+      userId: 'local_admin',
+      email: '',
+      emailVerified: true,
+      isAnonymous: false,
+      tenantId: null,
+      providerInfo: [],
     },
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  console.error('Storage Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
 
@@ -71,40 +53,18 @@ export function getFriendlyErrorMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   try {
     const parsed = JSON.parse(raw) as FirestoreErrorInfo;
-    if (parsed.error?.includes('Quota exceeded')) {
-      return 'Daily database quota exceeded. Please try again after midnight Pacific or upgrade the plan.';
-    }
-    if (parsed.error?.includes('Missing or insufficient permissions')) {
-      return `Permission denied for ${parsed.operationType} on ${parsed.path || 'resource'}. Please check your role permissions.`;
+    if (parsed.error?.toLowerCase().includes('quota')) {
+      return 'Browser storage limit reached. Delete old photos or clear unused records in Admin & Settings.';
     }
     return parsed.error || raw;
   } catch {
-    if (raw.includes('auth/unauthorized-domain')) {
-      const host = typeof window !== 'undefined' ? window.location.hostname : '';
-      return host
-        ? `This domain (${host}) is not authorized for Google Sign-In. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`
-        : 'This domain is not authorized for Google Sign-In. Add your site hostname in Firebase Console → Authentication → Settings → Authorized domains.';
-    }
-    if (raw.includes('popup-closed-by-user')) {
-      return 'Sign-in window was closed before completing authentication.';
-    }
-    if (raw.includes('Quota exceeded')) {
-      return 'Daily database quota exceeded. Please try again after midnight Pacific.';
+    if (raw.toLowerCase().includes('quota')) {
+      return 'Browser storage limit reached. Delete old photos or clear unused records in Admin & Settings.';
     }
     return raw;
   }
 }
 
 export async function testConnection(): Promise<boolean> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return true;
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-      return false;
-    }
-    // Permission denied on nonexistent test/connection still confirms server connectivity
-    return true;
-  }
+  return true;
 }
